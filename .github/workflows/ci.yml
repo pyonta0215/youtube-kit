@@ -27,3 +27,33 @@ jobs:
       - run: npm test
       - name: dist がソースと一致しているか
         run: npm run build && git diff --exit-code -- dist
+
+  # Dependabot のセキュリティ更新は、上の検査が全部通ったら自動でマージし、デプロイを起こす（仕分け帳 Q3、2026-11-09 の決定）。
+  # npm の定期更新は止めてある（dependabot.yml の open-pull-requests-limit: 0）ので、npm・pip の PR はセキュリティ更新だけ。
+  # メジャーの更新と GitHub Actions の更新は、人が見てマージする。
+  # GITHUB_TOKEN のマージでは push のワークフローが動かないので、デプロイは workflow_dispatch で起こす。
+  dependabot-merge:
+    needs: [check]
+    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: マージしてデプロイを起こす
+        if: >-
+          (steps.meta.outputs.package-ecosystem == 'npm_and_yarn' || steps.meta.outputs.package-ecosystem == 'pip')
+          && steps.meta.outputs.update-type != 'version-update:semver-major'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh pr merge "$PR" --repo "$REPO" --merge --match-head-commit "$HEAD"
+          # このリポジトリは自動のデプロイを持たない（ライブラリか、手動でデプロイする）
