@@ -55,5 +55,11 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          gh pr merge "$PR" --repo "$REPO" --merge --match-head-commit "$HEAD"
+          # 同じリポジトリの PR が同時に通ると、後の 1 本が「main が変わった」で落ちるので、3 回までやり直す。
+          # 1 本ずつ並べる concurrency は、待ちが 1 本までで 3 本目が前の待ちを取り消すので使わない
+          for i in 1 2 3; do
+            gh pr merge "$PR" --repo "$REPO" --merge --match-head-commit "$HEAD" && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
           # このリポジトリは自動のデプロイを持たない（ライブラリか、手動でデプロイする）
